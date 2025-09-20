@@ -1,0 +1,484 @@
+#
+# IAC 2023/2024 k-means
+# 
+# Grupo:11
+# Campus:Alameda
+#
+# Autores:
+# 109500, António Matos
+# 109872, Dinis Silva
+# 109236, Renato Pestana
+#
+# Tecnico/ULisboa
+
+
+# ALGUMA INFORMACAO ADICIONAL PARA CADA GRUPO:
+# - A "LED matrix" deve ter um tamanho de 32 x 32
+# - O input e' definido na seccao .data. 
+# - Abaixo propomos alguns inputs possiveis. Para usar um dos inputs propostos, basta descomentar 
+#   esse e comentar os restantes.
+# - Encorajamos cada grupo a inventar e experimentar outros inputs.
+# - Os vetores points e centroids estao na forma x0, y0, x1, y1, ...
+
+
+# Variaveis em memoria
+.data
+
+#Input A - linha inclinada
+#n_points:    .word 9
+#points:      .word 0,0, 1,1, 2,2, 3,3, 4,4, 5,5, 6,6, 7,7 8,8
+
+#Input B - Cruz
+n_points:    .word 3
+points:     .word 1,1,15,15,30,30
+
+#Input C
+#n_points:    .word 23
+#points: .word 0,0, 0,1, 0,2, 1,0, 1,1, 1,2, 1,3, 2,0, 2,1, 5,3, 6,2, 6,3, 6,4, 7,2, 7,3, 6,8, 6,9, 7,8, 8,7, 8,8, 8,9, 9,7, 9,8
+
+#Input D
+#n_points:    .word 30
+#points:      .word 16, 1, 17, 2, 18, 6, 20, 3, 21, 1, 17, 4, 21, 7, 16, 4, 21, 6, 19, 6, 4, 24, 6, 24, 8, 23, 6, 26, 6, 26, 6, 23, 8, 25, 7, 26, 7, 20, 4, 21, 4, 10, 2, 10, 3, 11, 2, 12, 4, 13, 4, 9, 4, 9, 3, 8, 0, 10, 4, 10
+
+
+
+#Valores de centroids e k a usar na 1a parte do projeto:
+#centroids:   .word 0,0
+#k:           .word 2
+
+# Valores de centroids, k e L a usar na 2a parte do prejeto:
+centroids:   .word 0
+k:           .word 2
+L:           .word 10
+
+# Abaixo devem ser declarados o vetor clusters (2a parte) e outras estruturas de dados
+# que o grupo considere necessarias para a solucao:
+clusters:    .word 0
+
+
+
+#Definicoes de cores a usar no projeto 
+
+colors:      .word 0xff0000, 0x00ff00, 0x0000ff  # Cores dos pontos do cluster 0, 1, 2, etc.
+
+.equ         black      0
+.equ         white      0xffffff
+
+
+
+# Codigo
+ 
+.text
+    # Chama funcao principal da 1a parte do projeto
+    #jal mainSingleCluster
+
+    # Chama funcao principal da 2a parte do projeto
+    jal mainKMeans 
+    
+    #Termina o programa (chamando chamada sistema)
+    li a7, 10
+    ecall
+
+
+### printPoint
+# Pinta o ponto (x,y) na LED matrix com a cor passada por argumento
+# Nota: a implementacao desta funcao ja' e' fornecida pelos docentes
+# E' uma funcao auxiliar que deve ser chamada pelas funcoes seguintes que pintam a LED matrix.
+# Argumentos:
+# a0: x
+# a1: y
+# a2: cor
+
+printPoint:
+    li a3, LED_MATRIX_0_HEIGHT
+    sub a1, a3, a1
+    addi a1, a1, -1
+    li a3, LED_MATRIX_0_WIDTH
+    mul a3, a3, a1
+    add a3, a3, a0
+    slli a3, a3, 2
+    li a0, LED_MATRIX_0_BASE
+    add a3, a3, a0   # addr
+    sw a2, 0(a3)
+    jr ra
+    
+
+### cleanScreen
+# Limpa todos os pontos do ecr?
+# Argumentos: nenhum
+# Retorno: nenhum
+
+### Esta versão é mais rápida mas não chama o printPoint
+cleanScreen:
+    li a0, 0                 
+    li a1, 0              # coordenadas onde comeca
+    li a2,white 
+    li a3, LED_MATRIX_0_HEIGHT
+    sub a1, a3, a1
+    addi a1, a1, -1
+    li a3, LED_MATRIX_0_WIDTH
+    mul a3, a3, a1
+    add a3, a3, a0
+    slli a3, a3, 2
+    li a0, LED_MATRIX_0_BASE  # calculo do address
+    add a3, a3, a0   # addr
+    li t0, 31    
+    li a1, 28
+    li t1, -4
+    li t3, 0  # valores delimitantes
+    j cleanHorizontal
+   
+cleanHorizontal:
+    addi t1, t1, 4  # contador
+    add t2, t1, x0  
+    slli t2, t2 ,2
+    add t2, t2, a3  # calculo da coordenada
+    sw a2, 0(t2)  
+    sw a2, 4(t2)
+    sw a2, 8(t2)
+    sw a2, 12(t2)  # pintar de cor branca
+    blt t1, a1, cleanHorizontal # Pintar linha inteira
+    li t1, -4 
+    addi a3, a3, -128
+    addi t3, t3, 1 # contador vertical
+    ble t3, t0, cleanHorizontal # pintar todas as linhas
+    jr ra
+
+    
+### printClusters
+# Pinta os agrupamentos na LED matrix com a cor correspondente.
+# Argumentos: nenhum
+# Retorno: nenhum
+
+printClusters:
+    la t0, points      # address de points
+    li t1, 0           # contador
+    lw t2, n_points    # numero de points
+    la t3, clusters    # address do clusters
+    la t6, colors      # address das cores
+    addi t5, x0, 1     # usado para o primeiro caso
+    
+    addi sp, sp, -4    # pilha para guardar ra
+    sw ra, 0(sp)
+    
+    beq t5, s8, loop1
+    bne t5, s8, loop2    # escolha com base no k localizado em s8
+             
+    
+loop1:
+    lw a0, 0(t0)                 # valor do x do primeiro ponto
+    lw a1, 4(t0)              # valor do y do primeiro ponto
+    jal printPoint             # pintar o primeiro ponto
+    lw ra, 0(sp)               # atualizar ra pela pilha
+    addi sp, sp, 4               # decrescer tamanho da pilha  
+    addi t0, t0, 8               # Incrementa o ponteiro do array para apontar para o proximo par de valores
+    addi t1, t1, 1               # Incrementa o indice em 2, pois processamos dois valores por iteracao
+    lw t2, n_points               # Carrega o endereco do final do array
+    blt t1, t2, loop1          # loop
+    jr ra    
+
+loop2:
+    lw a0, 0(t0)         
+    lw a1, 4(t0)         # Carregar para a0, a1, os valores x e y dos pontos
+    lw t6, 0(t3)         # carregar valor do ponto em funcao do cluster
+    addi t3, t3, 4       # passar a frente do ponto em funcao do cluster
+    
+    # calcular a cor
+    addi a2, x0, 4
+    mul a2, a2, t6
+    add a2, a2, t4
+    lw a2, 0(a2)
+    
+    jal printPoint     # pintar ponto em funcao do cluster
+    lw ra, 0(sp)       
+    addi t0, t0, 8     # incremento devido ao uso de 8 bytes das coordenadas x,y do ponto
+    addi t1, t1, 1     # incremento contador
+    blt t1, t2, loop2
+    addi sp, sp, 4    # fechar pilha
+    jr ra     
+
+### printCentroids
+# Pinta os centroides na LED matrix
+# Nota: deve ser usada a cor preta (black) para todos os centroides
+# Argumentos: nenhum
+# Retorno: nenhum
+
+printCentroids:
+    la t0, centroids    # address do vetor centroids
+    li t1, 0            # contador = 0
+    li a2, black        # definicao da cor dos centroides
+    
+             
+loop:
+    lw a0, 0(t0)                 
+    lw a1, 4(t0)                 # Carregar o valor dos pontos em a0, a1 
+    addi sp, sp, -4              # abrir pilha
+    sw ra, 0(sp)                 # guardar valor de ra
+    jal printPoint               # pintar o ponto 
+    lw ra, 0(sp)                 # carregar o valor anterior de ra
+    addi sp, sp, 4                # Carrega o pr?ximo valor do array no endere?o atual + 4 bytes em $a1    
+    addi t0, t0, 8               # Incrementa o ponteiro do array para apontar para o pr?ximo par de valores
+    addi t1, t1, 1               # Incrementa o ?ndice em 2, pois processamos dois valores por itera??o
+    blt t1, s8, loop
+    jr ra
+    
+end:
+    jr ra
+
+### calculateCentroids
+# Calcula os k centroides, a partir da distribuicao atual de pontos associados a cada agrupamento (cluster)
+# Argumentos: nenhum
+# Retorno: nenhum
+
+calculateCentroids:
+    la t0, k
+    lw t0, 0(t0)
+    li t1, 1
+    la s1, points
+    la s2, n_points
+    bne t0, t1, K2 
+     
+K1:
+    lw t1, 0(s2)
+    addi t1, t1, -1
+    li t5, 0
+    li t0, 0
+    li t3, 0
+    
+    LoopK1:
+        bgt t5, t1, foraK1
+        lw t4, 0(s1)
+        lw t2, 4(s1)
+        add t0, t0, t4
+        add t3, t3, t2  
+        addi s1, s1, 8
+        addi t5, t5, 1       
+        j LoopK1
+    
+    foraK1:
+        addi t1, t1, 1
+        div t0, t0, t1
+        div t3, t3, t1
+        la t2, centroids
+        sw t0, 0(t2)
+        sw t3, 4(t2)     
+        jr ra
+    
+K2:
+    la s5, centroids
+    li t1, 0 # Incremento i até k
+    lw s2, 0(s2) # n_points
+    
+    Iloop1K2:
+        la s4, clusters
+        la s1, points
+        li t2, 0 # Incremento de pontos
+        li t6, 0  # Contador de pontos no cluster
+        li a0, 0
+        li a1, 0
+        beq t1, t0, exit
+        
+        Loop2K2:
+            beq t2, s2, Floop1K2 # t2 == n points passa para o final do loop
+            addi t2, t2, 1
+            lw t3, 0(s4) # t3 é o cluster em que o ponto t2 se encontra
+            addi s4, s4, 4 # Avança no vetor clusters
+            beq t3, t1, calculo # Se t3 for igual ao cluster i este vai fazer a soma
+            addi s1, s1, 8 # Caso nao seja avanca no vetor dos pontos para o proximo
+            j Loop2K2
+            
+            calculo:        
+                lw t4, 0(s1) # Ponto[t2].x
+                lw t5, 4(s1) # Ponto[t2].y
+                add a0, a0, t4 # Soma das abcissas do cluster
+                add a1, a1, t5 # Soma das abcissas do cluster
+                addi s1, s1, 8 # Avança no vetor dos pontos para o proximo
+                addi t6, t6, 1 # Contador de pontos dentro do cluster
+                j Loop2K2 # Volta para o loop que percorre todos os pontos
+                
+    Floop1K2:
+        beq t6, x0, ZeroElementos # Se não houver elementos de um determinado cluster para k-1 
+        div a0, a0, t6 # Calculo de centroide.x
+        div a1, a1, t6 # Calculo de centroide.y
+        sw a0, 0(s5) # Armazena os valores
+        sw a1, 4(s5)
+        addi s5, s5, 8 # Avanca no vetor dos centroides
+        addi t1, t1, 1
+        j Iloop1K2 # Volta ao inicio do primeiro loop (Loop de i clusters)
+        
+    ZeroElementos:
+        sw x0, 0(s5)
+        sw x0, 4(s5)
+        addi s5, s5, 8
+        addi t1, t1, 1
+        j Iloop1K2
+        
+exit:
+    jr ra
+
+### mainSingleCluster
+# Funcao principal da 1a parte do projeto.
+# Argumentos: nenhum
+# Retorno: nenhum
+
+mainSingleCluster:
+
+    #1. Coloca k=1 (caso nao esteja a 1)
+    # POR IMPLEMENTAR (1a parte)
+    addi sp, sp, -4
+    sw ra, 0(sp)
+    jal cleanScreen
+    jal printClusters
+    jal calculateCentroids
+    jal printCentroids
+    lw ra, 0(sp)
+    addi sp, sp, 4
+    jr ra
+
+### initializeCentroids
+# Inicia os valores iniciais do vetor centroids
+# Argumentos: nenhum
+# Retorno: nenhum
+
+initializeCentroids:
+     addi sp, sp, -8
+    sw a0, 0(sp)
+    sw a1, 4(sp) # Guardar valores a0 e a1 na pilha
+    
+    la t0, centroids    # address de centroids
+    li t2, 0     # contador
+    li t5, 31    # immed
+    j auxiliar
+ 
+auxiliar:
+    addi t2,t2, 1
+    
+    li a7, 30 # criacao de numeros random a partir do tempo passado desde um certo dia 
+    ecall
+    rem a0, a0, t5 # remainder de maneira a que caiba perfeitamente no tabuleiro
+    bge a0, x0, 8
+    neg a0, a0
+    sw a0, 0(t0)  # guardar no vetor centroids
+    
+    li a7, 30
+    ecall 
+    rem a0, a0, t5 # o mesmo que em cima
+    bge a0, x0, 8
+    neg a0, a0
+    sw a0, 4(t0)
+    
+    addi t0, t0, 8
+    
+    blt t2, s8, auxiliar
+    lw a0, 0(sp)
+    lw a1, 4(sp)
+    addi sp, sp, 8   
+    jr ra
+
+### manhattanDistance
+# Calcula a distancia de Manhattan entre (x0,y0) e (x1,y1)
+# Argumentos:
+# a0, a1: x0, y0
+# a2, a3: x1, y1
+# Retorno:
+# a0: distance
+
+manhattanDistance:
+    sub t0, a0, a2
+    bge t0, x0, 8
+    neg t0, t0
+    sub t1, a1, a3
+    bgt t1, x0, 8
+    neg t1, t1
+    add a0, t0, t1
+    jr ra
+
+
+### nearestCluster
+# Determina o centroide mais perto de um dado ponto (x,y).
+# Argumentos:
+# a0, a1: (x, y) point
+# Retorno:
+# a0: cluster index
+
+nearestCluster:
+    la t0, centroids # t0 address dos centroids
+    add a3, a1, x0
+    add a2, a0, x0 # manhattan distance nao preserva a0, por isso vamos colocar o ponto em a2, a3
+     # a2, a3, ponto dado # t1 numero de iteracoes
+    li t2, 0  # t2 contador
+    li t4, 0  # t4 sera o valor da menor manhattan distance
+    li t5, 0  # t5 indice de menor distancia
+    li t6, 1
+    j nearestClusterAux
+    
+nearestClusterAux:
+    addi t2, t2, 1 # aumenta contador por 1
+    lw a0, 0(t0)   # x do ponto dos centroids
+    lw a1, 4(t0)   # y do ponto dos centroids
+    addi t0, t0 , 8 # aumentar o address para conseguir os pontos seguidos
+    addi sp, sp, -8 # pilha para preservar o ra
+    sw ra, 0(sp)
+    sw t0, 4(sp)
+    jal manhattanDistance
+    lw ra, 0(sp)
+    lw t0, 4(sp)
+    addi sp, sp, 8
+    
+    bne t6, t2, 8
+    addi t4, a0, 0
+    # Comparar com o anterior 
+    bgt a0, t4, 12
+    addi t4, a0, 0
+    addi t5, t2, 0   
+     
+    blt t2, s8, nearestClusterAux
+    addi a0, t5, -1
+ 
+    jr ra
+
+### mainKMeans
+# Executa o algoritmo k-means.
+# Argumentos: nenhum
+# Retorno: nenhum
+
+mainKMeans:  
+         addi sp, sp, -4 # iniciar centroids
+         sw ra, 0(sp)
+         #jal cleanScreen
+         lw s8, k
+         jal initializeCentroids
+         lw ra, 0(sp)  # deixar no stack para ser utilizado em proximas chamadas
+         
+         la t0, points # t0 pontos
+         li t2, 0   # t2 contador para os pontos 
+         la t3, clusters  # t3 address do clusters
+         j loopMainKMeans
+         
+         
+loopMainKMeans:
+        
+        addi t2, t2, 1
+        lw a0, 0(t0) # x0 
+        lw a1, 4(t0) # y0
+        addi sp, sp, -8
+        sw t2, 0(sp)
+        sw t0, 4(sp)
+        jal nearestCluster
+        lw t2, 0(sp)
+        lw t0, 4(sp)
+        addi sp, sp, 8
+        sw a0, 0(t3)
+        addi t3, t3, 4
+        addi t0, t0, 8
+        lw ra, 0(sp)
+        la t1, n_points      # t1 numero de pontos
+        lw t1, 0(t1)
+        blt t2, t1, loopMainKMeans # Construir vetor clusters
+        
+        jal printClusters
+        jal calculateCentroids
+        jal printCentroids
+        lw ra, 0(sp)
+        addi sp, sp, 4
+        jr ra
